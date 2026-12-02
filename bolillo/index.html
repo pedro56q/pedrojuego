@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Isla Bolillo — Supervivencia Voxel</title>
+  <link rel="stylesheet" href="styles/main.css">
+
+  <!-- Import map oficial para cargar Three.js como ES Module desde CDN -->
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.174.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.174.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <main id="game-shell" class="game-shell">
+    <!-- Contenedor del lienzo 3D -->
+    <div id="viewport-container" class="viewport-container" aria-label="Vista 3D del juego"></div>
+
+    <!-- Flash visual al recibir daño -->
+    <div id="damage-flash" class="damage-flash" aria-hidden="true"></div>
+
+    <!-- HUD en pantalla (activo durante la partida) -->
+    <header id="hud" class="hud" aria-live="polite">
+      <section class="hud-panel hud-stats" aria-label="Estado del jugador">
+        <div class="stat-item stat-health">
+          <span class="stat-label">Vida</span>
+          <div class="health-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100">
+            <div id="health-fill" class="health-fill"></div>
+          </div>
+          <span id="health-value" class="stat-value">100/100</span>
+        </div>
+
+        <div class="stat-badges">
+          <span class="badge badge-food" title="Comida disponible">Comida: <strong id="food-count">0</strong></span>
+          <span class="badge badge-coins" title="Monedas para comerciar">Monedas: <strong id="coins-count">0</strong></span>
+          <span id="weapon-badge" class="badge badge-weapon" title="Arma equipada">Pistola Voxel Nv.1</span>
+          <span class="badge" title="Monstruos activos">Enemigos: <strong id="enemies-count">0</strong></span>
+          <span id="stance-badge" class="badge badge-stance" title="Postura actual">De pie</span>
+        </div>
+      </section>
+
+      <section class="hud-panel hud-cycle" aria-label="Ciclo de día y noche">
+        <span id="phase-badge" class="phase-badge phase-day">Día</span>
+        <span id="night-counter" class="night-counter">Noche 1 / 10</span>
+        <span id="time-remaining" class="night-counter">00:45</span>
+      </section>
+    </header>
+
+    <!-- Mira central estilo FPS -->
+    <div id="crosshair" class="crosshair" aria-hidden="true"></div>
+
+    <!-- Aviso de interacción con el comerciante -->
+    <div id="interact-prompt" class="interact-prompt is-hidden" aria-live="polite">
+      <button id="btn-interact" class="btn-interact" type="button">Comerciar (F)</button>
+    </div>
+
+    <!-- Controles táctiles Mobile-First (visibles en dispositivos táctiles al jugar) -->
+    <section id="touch-controls" class="touch-controls" aria-label="Controles táctiles">
+      <div id="joystick-base" class="joystick-base" aria-label="Joystick de movimiento">
+        <div id="joystick-knob" class="joystick-knob"></div>
+      </div>
+
+      <div class="touch-actions">
+        <button id="btn-sprint" class="touch-btn" type="button" aria-pressed="false">Correr</button>
+        <button id="btn-crouch" class="touch-btn" type="button" aria-pressed="false">Agachar</button>
+        <button id="btn-eat" class="touch-btn" type="button">Comer</button>
+        <button id="btn-jump" class="touch-btn" type="button">Saltar</button>
+        <button id="btn-fire" class="touch-btn touch-btn-fire" type="button">Disparar</button>
+      </div>
+    </section>
+
+    <!-- Barra inferior responsiva con resumen de controles -->
+    <footer id="hud-footer" class="hud-footer">
+      <p class="controls-hint controls-mobile">Joystick: Mover · Arrastra vista: Mirar · Botones: Disparar / Saltar / Comer</p>
+      <p class="controls-hint controls-desktop">WASD: Mover · Clic Izq: Disparar · Espacio: Saltar · Shift: Correr · C/Ctrl: Agacharse · E: Comer · F: Comerciar · P/ESC: Pausar</p>
+    </footer>
+
+    <!-- Modal de Tienda del Comerciante -->
+    <section id="shop-modal" class="menu-overlay is-hidden" role="dialog" aria-modal="true" aria-labelledby="shop-title">
+      <div class="menu-card shop-card">
+        <p class="menu-kicker">Comerciante diurno</p>
+        <h2 id="shop-title" class="shop-title">Tienda de la Isla</h2>
+        <p class="shop-balance">Monedas disponibles: <strong id="shop-coins">0</strong> · Arma actual: <strong id="shop-weapon-current">Pistola Voxel Nv.1</strong></p>
+
+        <div class="menu-grid">
+          <article class="info-box shop-item">
+            <h3>Mejorar Arma</h3>
+            <p id="shop-upgrade-desc">Siguiente: Escopeta Doom (48 daño)</p>
+            <button id="shop-upgrade-btn" class="btn-primary shop-btn" type="button">Mejorar (15 monedas)</button>
+          </article>
+          <article class="info-box shop-item">
+            <h3>Ración de Comida</h3>
+            <p>Recupera +30 de vida al consumirla con E o Comer.</p>
+            <button id="shop-food-btn" class="btn-secondary shop-btn" type="button">Comprar +1 Comida (5 monedas)</button>
+          </article>
+        </div>
+
+        <div class="menu-actions">
+          <button id="shop-close-btn" class="btn-secondary" type="button">Volver a la isla</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Menú principal / Pausa superpuesto -->
+    <section id="menu-overlay" class="menu-overlay" role="dialog" aria-modal="true" aria-labelledby="game-title">
+      <div class="menu-card">
+        <p class="menu-kicker">Supervivencia Voxel FPS</p>
+        <h1 id="game-title" class="menu-title">Isla Bolillo</h1>
+        <p class="menu-subtitle">
+          Sobrevive 10 noches en una isla flotante de cubos. Caza de día, mejora tus armas con comerciantes y resiste las oleadas nocturnas.
+        </p>
+
+        <div class="menu-grid">
+          <article class="info-box">
+            <h2>Día</h2>
+            <p>Explora la isla, consigue comida y mejora tu armamento.</p>
+          </article>
+          <article class="info-box">
+            <h2>Noche (1–10)</h2>
+            <p>Cada noche llegan monstruos más rápidos y letales.</p>
+          </article>
+        </div>
+
+        <div class="menu-actions">
+          <button id="start-btn" class="btn-primary" type="button">Jugar ahora</button>
+        </div>
+
+        <p id="status-note" class="status-note">Récord máximo: Noche 1 / 10</p>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    if (window.location.protocol === 'file:') {
+      var note = document.getElementById('status-note');
+      if (note) {
+        note.textContent = 'Error: abre el juego con un servidor local (ej. "npx serve ." o Live Server), no con doble clic (file://).';
+        note.style.color = '#fca5a5';
+      }
+    }
+  </script>
+  <script type="module" src="src/main.js" onerror="var n=document.getElementById('status-note');if(n){n.textContent='No se pudo cargar el módulo principal o Three.js. Revisa la consola o tu conexión.';n.style.color='#fca5a5';}"></script>
+</body>
+</html>
